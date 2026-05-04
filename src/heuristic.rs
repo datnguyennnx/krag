@@ -20,7 +20,6 @@ pub fn extract_version_from_url(url: &str) -> Option<String> {
         {
             return Some(seg.clone());
         }
-        // Handle versions like "latest", "next", "beta"
         let lower = seg.to_lowercase();
         if [
             "latest", "next", "stable", "preview", "beta", "alpha", "canary", "dev",
@@ -31,24 +30,6 @@ pub fn extract_version_from_url(url: &str) -> Option<String> {
         }
     }
     None
-}
-
-pub fn extract_entity_name(url: &str) -> String {
-    let segments = get_segments(url);
-    if let Some(last) = segments.last() {
-        let name = last.replace(".html", "").replace(".htm", "");
-        if name == "index" || name.is_empty() {
-            if segments.len() >= 2 {
-                segments[segments.len() - 2].clone()
-            } else {
-                "index".to_string()
-            }
-        } else {
-            name
-        }
-    } else {
-        "index".to_string()
-    }
 }
 
 pub fn infer_section_group(url: &str) -> String {
@@ -83,11 +64,51 @@ fn singularize(word: &str) -> String {
     }
 }
 
-pub fn infer_entity_type(url: &str) -> String {
-    let group = infer_section_group(url);
-    if group == "general" || group == "docs" || group == "api" {
+fn infer_entity_type_inner(section_group: &str) -> String {
+    if section_group == "general" || section_group == "docs" || section_group == "api" {
         "guide".to_string()
     } else {
-        singularize(&group)
+        singularize(section_group)
+    }
+}
+
+pub fn infer_entity_type_normalized(url: &str) -> String {
+    infer_entity_type_inner(&normalize_section(url))
+}
+
+pub fn is_version_segment(seg: &str) -> bool {
+    let lower = seg.to_lowercase();
+    if ["latest", "next", "stable", "preview", "beta", "alpha", "canary", "dev"]
+        .contains(&lower.as_str())
+    {
+        return true;
+    }
+    let has_digit = seg.chars().any(|c| c.is_ascii_digit());
+    let has_dot = seg.contains('.');
+    let starts_v = seg.starts_with('v') || seg.starts_with('V');
+    has_digit && (has_dot || starts_v)
+}
+
+pub fn normalize_section(url: &str) -> String {
+    let segments = get_segments(url);
+    let clean_segs: Vec<String> = segments
+        .iter()
+        .map(|seg| seg.replace(".html", "").replace(".htm", ""))
+        .filter(|clean| clean != "index" && !clean.is_empty())
+        .collect();
+
+    let non_version: Vec<&String> = clean_segs
+        .iter()
+        .filter(|s| !is_version_segment(s))
+        .collect();
+
+    if non_version.len() >= 3 {
+        non_version[non_version.len() - 2].clone()
+    } else if non_version.len() == 2 {
+        non_version[1].clone()
+    } else if non_version.len() == 1 {
+        non_version[0].clone()
+    } else {
+        "general".to_string()
     }
 }

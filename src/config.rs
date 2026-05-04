@@ -1,3 +1,4 @@
+use crate::llm;
 use std::path::PathBuf;
 
 #[derive(clap::Parser, Debug)]
@@ -14,6 +15,12 @@ pub struct Args {
 
     #[arg(long, default_value = "Mozilla/5.0 (compatible; KragBot/1.0)")]
     pub user_agent: String,
+
+    #[arg(long)]
+    pub reference_title: Option<String>,
+
+    #[arg(long)]
+    pub reference_desc: Option<String>,
 }
 
 #[derive(Clone)]
@@ -21,4 +28,5 @@ pub struct AppState {
     pub client: reqwest::Client,
     pub output_dir: PathBuf,
     pub user_agent: String,
+    pub llm_config: llm::LlmConfig,
 }

@@ -1,91 +1,109 @@
 # Krag
 
-A fast CLI tool that crawls documentation sites via sitemap.xml, extracts main content from HTML pages, converts to Markdown with YAML frontmatter, and organizes output in a structured directory tree. Built for creating AI agent knowledge bases.
+A Rust CLI tool that crawls documentation sites via sitemap.xml and produces a single, deduplicated, LLM-enriched `REFERENCE.md` — designed for AI agent knowledge bases.
 
-## Features
+## Quick start
 
-- Fetches URLs from sitemap.xml
-- Extracts main content from HTML using smart selectors
-- Converts HTML to Markdown with frontmatter metadata
-- Auto-detects entity types and sections from URL patterns
-- Concurrent crawling with configurable parallelism
-- Generates index files for AI agent queries
+```bash
+cargo run --release -- --sitemap-url https://tradingview.github.io/lightweight-charts/sitemap.xml
+```
 
-## Requirements
+After 5–10 minutes you'll have `output/REFERENCE.md`: 320 unique entries (deduplicated from 1,618 crawled), grouped into 18 sections, with LLM-generated technical summaries.
 
-- Rust 1.70+
-- cargo
-
-## Installation
+## Install
 
 ```bash
 cargo build --release
 ```
 
-Or install directly:
+## How it works
 
-```bash
-cargo install --path .
+```
+sitemap.xml
+     │
+     ▼
+  Parse <loc> tags ────────────────────► Vec<URL>
+     │
+     ▼
+  Fetch each page concurrently
+  Extract <title> + <meta description>
+     │
+     ▼
+  Normalize section (strip version segments: "3.8", "5.0")
+  Build dedupe key: section :: entity_type :: title
+     │
+     ▼
+  Pick canonical URL per group:
+    versionless > latest > highest numeric version
+  Pick best description (fallback: longest in group)
+     │
+     ▼
+  LLM enrichment (always on)
+  ──────────────────────────────────┐
+  Split into batches of 15          │
+  Route: LLM7 → OVHcloud (no key)   │ 20–60 min
+  Replace descriptions with         │ (depends on rate limits)
+  technical 1-line summaries        │
+  ──────────────────────────────────┘
+     │
+     ▼
+  Group by section → sort → render REFERENCE.md
 ```
 
-## Usage
+## Example: Lightweight Charts
+
+| Metric | Before | After |
+|---|---|---|
+| URLs crawled | 1,618 | — |
+| After dedup | — | 320 unique pages |
+| Sections | version-noise (3.8, 4.0…) | 18 semantic groups |
+| Lines | 1,700 | ~380 |
+| Redundancy | `ColorType` × 8 versions | 1 canonical entry |
 
 ```bash
-krag --sitemap-url https://example.com/sitemap.xml
+cargo run --release -- --sitemap-url https://tradingview.github.io/lightweight-charts/sitemap.xml
 ```
 
-### Options
+Output: `output/REFERENCE.md`
+
+## Options
 
 | Flag | Description | Default |
-|------|-------------|---------|
-| `--sitemap-url` | URL to sitemap.xml (required) | - |
+|---|---|---|
+| `--sitemap-url` | URL to sitemap.xml | required |
 | `--output-dir` | Output directory | `./output` |
-| `--max-concurrent` | Max concurrent requests | `100` |
-| `--user-agent` | User-Agent header | `Mozilla/5.0 (compatible; KragBot/1.0)` |
+| `--max-concurrent` | Max concurrent HTTP requests | `100` |
+| `--user-agent` | User-Agent header | `KragBot/1.0` |
+| `--reference-title` | Custom H1 for REFERENCE.md | inferred from domain |
+| `--reference-desc` | Custom description blockquote | auto-generated |
 
-### Examples
+## LLM providers
 
-```bash
-# Crawl a documentation site
-krag --sitemap-url https://tradingview.github.io.lightweight-charts/api/sitemap.xml
+Krag uses free, no-registration providers. No API keys needed.
 
-# Custom output directory
-krag --sitemap-url https://docs.example.com/sitemap.xml --output-dir ./docs
+1. **LLM7** (`mistral-small-3.1-24b`) — ~30 RPM
+2. **OVHcloud** (`gpt-oss-20b`) — ~2 RPM (fallback)
 
-# Adjust concurrency (lower if getting rate limited)
-krag --sitemap-url https://docs.example.com/sitemap.xml --max-concurrent 50
+If all providers are rate-limited, original meta descriptions are kept.
+
+## Output format
+
+```markdown
+# Tradingview Documentation for LLMs
+
+> Auto-generated reference index from https://tradingview.github.io/lightweight-charts/sitemap.xml
+
+## Enumerations
+
+- [ColorType](https://…/ColorType): Enumeration of color types used in charts.
+- [CrosshairMode](https://…/CrosshairMode): Enumeration of available crosshair modes.
+
+## Functions
+
+- [createChart()](https://…/createChart): createChart(container, options?) returns IChartApi.
+
+## Interfaces
+
+- [IChartApi](https://…/IChartApi): The main interface of a single chart using time for horizontal scale.
 ```
 
-## Output Structure
-
-```
-output/
-├── _index/
-│   └── entities.tsv         # Entity index for AI agents
-├── section-name/
-│   ├── entity-name.md       # Markdown files with frontmatter
-│   └── ...
-└── ...
-```
-
-Each Markdown file includes YAML frontmatter:
-
-```yaml
----
-title: ISeriesApi
-entity: ISeriesApi
-entity_type: interface
-source_url: https://example.com/api/interfaces/ISeriesApi.html
-doc_version: v4
-path_from_url: /api/interfaces/ISeriesApi.html
-section_group: interfaces
-aliases:
-  - ISeriesApi
-tags:
-  - api
-  - interface
-grep_hints:
-  - ISeriesApi interface
-last_normalized_by: agent-heuristic
----
-```
